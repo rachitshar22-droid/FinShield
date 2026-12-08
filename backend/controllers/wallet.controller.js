@@ -3,10 +3,14 @@ const walletModel = require('../models/wallet.model')
 async function topup(req, res) {
     try {
         const amountPaise = Math.round(req.body.amount * 100)
-        const affectedRows = await walletModel.topupWallet(req.user.companyId, amountPaise)
+        const result = await walletModel.topupWallet({
+            companyId: req.user.companyId,
+            actorId: req.user.id,
+            amountPaise
+        })
 
-        if (affectedRows === 0) {
-            return res.status(404).json({ error: 'Wallet not found' })
+        if (!result.ok) {
+            return res.status(result.status).json({ error: result.error })
         }
         return res.json({ ok: true })
     } catch (e) {

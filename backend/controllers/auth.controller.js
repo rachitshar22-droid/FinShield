@@ -1,5 +1,6 @@
 const bcrypt = require('bcrypt')
 const crypto = require('crypto')
+const { logAuditStandalone } = require('../models/audit.model')
 const authModel = require('../models/auth.model')
 const { sha, issueTokens, clearAuthCookies } = require('../utils/token')
 
@@ -30,6 +31,18 @@ async function refresh(req, res) {
         if (t.used) {
             await authModel.deleteTokenFamily(t.family_id)
             clearAuthCookies(res)
+
+            const user = await authModel.findUserById(t.user_id)
+            if (user) {
+                await logAuditStandalone({
+                    companyId: user.company_id,
+                    actorId: user.id,
+                    action: 'REFRESH_REUSE_DETECTED',
+                    entityType: 'session',
+                    data: { family_id: t.family_id }
+                }).catch(console.error)
+            }
+
             return res.status(401).json({ error: 'Token reuse detected, login again' })
         }
 
