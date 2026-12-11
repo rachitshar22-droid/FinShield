@@ -151,4 +151,18 @@ async function approveBill(req, res) {
     }
 }
 
-module.exports = { createBill, approveBill }
+async function listBills(req, res) {
+    try {
+        const rows = await billModel.listBills({
+            companyId: req.user.companyId,
+            role: req.user.role,
+            userId: req.user.id
+        })
+        return res.json(rows)
+    } catch (e) {
+        console.error(e)
+        return res.status(500).json({ error: 'Server error' })
+    }
+}
+
+module.exports = { createBill, approveBill,listBills}

@@ -77,4 +77,13 @@ async function logout(req, res) {
     }
 }
 
-module.exports = { login, refresh, logout }
+async function me(req,res) {
+    try{
+        const u=await authModel.findUserById(req.user.id)
+        return res.json(u)
+    }catch(e){
+        return res.status(500).json({error:'Server error'})
+    }
+}
+
+module.exports = { login, refresh, logout,me }

@@ -40,4 +40,12 @@ async function topupWallet({ companyId, actorId, amountPaise }) {
     }
 }
 
-module.exports = { topupWallet }
+async function getBalance(companyId) {
+    const [[w]]=await pool.execute(
+        'SELECT balance_money FROM wallets WHERE company_id=?',
+        [companyId]
+    )
+    return w ? Number(w.balance_money):0
+}
+
+module.exports = { topupWallet,getBalance}

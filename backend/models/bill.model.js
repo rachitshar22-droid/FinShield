@@ -149,4 +149,16 @@ async function approveAndPayBill({ billId, userId, companyId }) {
     }
 }
 
-module.exports = { createBill, findBillById, getRiskFlags, approveAndPayBill }
+async function listBills({ companyId, role, userId }) {
+    const [rows] = await pool.execute(
+        `SELECT b.id, b.vendor, b.bill_no, b.amount_money, b.status, b.created_at,
+                b.submitted_by, u.name AS submitted_by_name
+         FROM bills b JOIN users u ON u.id = b.submitted_by
+         WHERE b.company_id = ? AND (? <> 'MAKER' OR b.submitted_by = ?)
+         ORDER BY b.id DESC LIMIT 100`,
+        [companyId, role, userId]
+    )
+    return rows.map((r) => ({ ...r, amount_money: Number(r.amount_money) }))
+}
+
+module.exports = { createBill, findBillById, getRiskFlags, approveAndPayBill,listBills }

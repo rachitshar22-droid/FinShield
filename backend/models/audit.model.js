@@ -30,6 +30,7 @@ async function logAudit(
    if(head.last_seq>0){
     const[[last]]=await conn.execute(
         'SELECT hash FROM audit_log WHERE company_id=? AND seq=?',
+        [companyId,head.last_seq]
     )
     if(!last||!safeEqual(last.hash,head.last_hash)){
         markFrozen(companyId,{valid:false,brokenAtSeq:head.last_seq,reason:'Tail missing'})

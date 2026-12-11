@@ -19,4 +19,14 @@ async function topup(req, res) {
     }
 }
 
-module.exports = { topup }
+async function balance(req,res) {
+    try{
+        const balancePaise=await walletModel.getBalance(req.user.companyId)
+        return res.json({balancePaise})
+    }catch(e){
+        console.error(e)
+        returnres.status(500).json({error:'Server error'})
+    }
+}
+
+module.exports = { topup , balance}
