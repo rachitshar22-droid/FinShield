@@ -8,10 +8,16 @@ const raw = (path, body) =>
     body: JSON.stringify(body ?? {})
   });
 
+const noRefresh = (p) =>
+  p === '/auth/login' ||
+  p === '/auth/refresh' ||
+  p.startsWith('/auth/admin-') ||
+  p.startsWith('/auth/signup');
+
 export async function api(path, body) {
   let res = await raw(path, body);
 
-  if (res.status === 401 && path !== '/auth/login' && path !== '/auth/refresh') {
+  if (res.status === 401 && !noRefresh(path)) {
     refreshing ??= raw('/auth/refresh').finally(() => {
       refreshing = null;
     });

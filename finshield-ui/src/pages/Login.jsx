@@ -1,15 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Navigate, Link } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
-
-// Demo IDs — backend aane pe API call se replace kar dena
-const DEMO_INVITES = {
-  FS01MK849A: { companyId: 1, companyName: 'FinShield Corp', role: 'MAKER' },
-  FS01CK721B: { companyId: 1, companyName: 'FinShield Corp', role: 'CHECKER' },
-  FS01AD990X: { companyId: 1, companyName: 'FinShield Corp', role: 'ADMIN' },
-};
-
-const DEMO_OTP = '123456';
+import { api } from '../api';
 
 export default function Login() {
   const { user, login } = useAuth();
@@ -24,7 +16,7 @@ export default function Login() {
 
   // Signup flow states
   const [inviteCode, setInviteCode] = useState('');
-  const [verifiedData, setVerifiedData] = useState(null);
+  const [verifiedData, setVerifiedData] = useState(null); // { code, companyName, role, name, email }
   const [fullName, setFullName] = useState('');
   const [signupEmail, setSignupEmail] = useState('');
   const [signupPass, setSignupPass] = useState('');
@@ -35,6 +27,7 @@ export default function Login() {
 
   // Common states
   const [error, setError] = useState('');
+  const [errorDetails, setErrorDetails] = useState([]);
   const [successMsg, setSuccessMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -46,96 +39,185 @@ export default function Login() {
 
   if (user) return <Navigate to="/dashboard" replace />;
 
-  const switchView = (nextView) => {
+  const clearAlerts = () => {
     setError('');
+    setErrorDetails([]);
     setSuccessMsg('');
+  };
+
+  const switchView = (nextView) => {
+    clearAlerts();
     setView(nextView);
   };
 
-  // 1. LOGIN SUBMIT (Exact tera purana logic)
+  const resetSignupFlow = () => {
+    setInviteCode('');
+    setVerifiedData(null);
+    setFullName('');
+    setSignupEmail('');
+    setSignupPass('');
+    setConfirmPass('');
+    setOtp('');
+    setTimer(0);
+  };
+
+  // 1. LOGIN SUBMIT
   const handleLogin = async (e) => {
     e.preventDefault();
     setBusy(true);
-    setError('');
-    setSuccessMsg('');
+    clearAlerts();
     const err = await login(email, password);
     setBusy(false);
     if (err) setError(err);
   };
 
-  // 2. VERIFY COMPANY ID
+  // 2. VERIFY COMPANY ID -> POST /auth/signup/check-code
   const handleVerifyId = async (e) => {
     e.preventDefault();
-    setError('');
-    const code = inviteCode.trim().toUpperCase();
+    clearAlerts();
+    const code = inviteCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-    if (code.length < 8 || code.length > 10) {
-      setError('Company ID must be 8 to 10 characters.');
+    if (code.length !== 10) {
+      setError('Company ID must be 10 characters.');
       return;
     }
 
     setBusy(true);
-    await new Promise((r) => setTimeout(r, 400));
-    const match = DEMO_INVITES[code];
+    const r = await api('/auth/signup/check-code', { code });
     setBusy(false);
 
-    if (!match) {
-      setError('Invalid or expired Company ID.');
+    if (!r.ok) {
+      setError(r.data.error || 'Invalid or expired ID');
       return;
     }
 
-    setVerifiedData({ code, ...match });
+    setVerifiedData({ code, ...r.data });
+    setFullName(r.data.name || '');
+    setSignupEmail(r.data.email || '');
+    setSignupPass('');
+    setConfirmPass('');
+    setOtp('');
     setView('signup');
   };
 
-  // 3. SIGNUP DETAILS -> SEND OTP
+  // 3. SIGNUP DETAILS -> POST /auth/signup/start
   const handleSendOtp = async (e) => {
     e.preventDefault();
-    setError('');
+    clearAlerts();
 
-    if (signupPass.length < 6) {
-      setError('Password must be at least 6 characters.');
-      return;
-    }
     if (signupPass !== confirmPass) {
       setError('Passwords do not match.');
       return;
     }
 
     setBusy(true);
-    await new Promise((r) => setTimeout(r, 400));
+    const r = await api('/auth/signup/start', {
+      name: fullName.trim(),
+      email: signupEmail.trim(),
+      password: signupPass
+    });
     setBusy(false);
 
-    setTimer(30);
+    if (r.status === 401) {
+      resetSignupFlow();
+      setView('verify');
+      setError(r.data.error || 'Session expired, enter your ID again');
+      return;
+    }
+
+    if (!r.ok) {
+      setError(r.data.error || 'Could not start signup');
+      if (Array.isArray(r.data.details) && r.data.details.length > 0) {
+        setErrorDetails(r.data.details);
+      }
+      return;
+    }
+
+    setSignupEmail(r.data.email || signupEmail.trim());
+    setTimer(r.data.resendAfter ?? 30);
+    setOtp('');
     setView('otp');
   };
 
-  // 4. VERIFY OTP -> BACK TO LOGIN
+  // 4. RESEND OTP -> POST /auth/signup/resend
+  const handleResendOtp = async () => {
+    if (busy || timer > 0) return;
+    clearAlerts();
+    setBusy(true);
+    const r = await api('/auth/signup/resend');
+    setBusy(false);
+
+    if (r.ok) {
+      setOtp('');
+      setTimer(r.data.resendAfter ?? 30);
+      setSuccessMsg('A new code has been sent to your email.');
+      return;
+    }
+
+    if (r.status === 429 && r.data.retryAfter) {
+      setTimer(r.data.retryAfter);
+      setError(r.data.error || 'Please wait before requesting another code.');
+      return;
+    }
+
+    if (r.status === 401) {
+      const msg = r.data.error || 'Session expired';
+      if (msg.toLowerCase().includes('id')) {
+        resetSignupFlow();
+        setView('verify');
+      } else {
+        setView('signup');
+      }
+      setError(msg);
+      return;
+    }
+
+    setError(r.data.error || 'Could not resend code');
+  };
+
+  // 5. VERIFY OTP -> POST /auth/signup/verify
   const handleVerifyOtp = async (e) => {
     e.preventDefault();
-    setError('');
+    clearAlerts();
 
-    if (otp.trim() !== DEMO_OTP) {
-      setError('Invalid OTP. Please try again.');
+    if (otp.length !== 6) {
+      setError('Enter the 6-digit code.');
       return;
     }
 
     setBusy(true);
-    await new Promise((r) => setTimeout(r, 400));
+    const r = await api('/auth/signup/verify', { otp });
     setBusy(false);
 
-    // Pre-fill login email and reset signup fields
-    setEmail(signupEmail);
-    setPassword('');
-    setInviteCode('');
-    setVerifiedData(null);
-    setFullName('');
-    setSignupPass('');
-    setConfirmPass('');
-    setOtp('');
-    setSuccessMsg('Account created successfully. Please login');
-    setView('login');
+    if (r.ok) {
+      const createdEmail = signupEmail;
+      resetSignupFlow();
+      setEmail(createdEmail);
+      setPassword('');
+      setSuccessMsg('Account created successfully. Please login.');
+      setView('login');
+      return;
+    }
+
+    if (r.status === 401) {
+      if (typeof r.data.attemptsLeft === 'number') {
+        setError(`${r.data.error || 'Wrong code'} (${r.data.attemptsLeft} attempts left)`);
+        return;
+      }
+      const msg = r.data.error || 'Verification failed';
+      if (msg.toLowerCase().includes('id')) {
+        resetSignupFlow();
+        setView('verify');
+      }
+      setError(msg);
+      return;
+    }
+
+    setError(r.data.error || 'Verification failed');
   };
+
+  const nameLocked = Boolean(verifiedData?.name);
+  const emailLocked = Boolean(verifiedData?.email);
 
   return (
     <div className="min-h-screen flex relative overflow-hidden bg-linear-to-br from-[#e7e4fa] via-[#f2f1fc] to-[#e5e2f8]">
@@ -292,7 +374,6 @@ export default function Login() {
               </div>
 
               <div>
-                
                 <input
                   className="w-full border border-gray-300 rounded-xl px-4 py-3 text-[15px] font-mono tracking-[0.16em] uppercase outline-none focus:border-2 focus:border-black bg-white"
                   type="text"
@@ -336,7 +417,10 @@ export default function Login() {
                 <h1 className="text-[26px] font-bold leading-none">Create Account</h1>
                 <button
                   type="button"
-                  onClick={() => switchView('verify')}
+                  onClick={() => {
+                    resetSignupFlow();
+                    switchView('verify');
+                  }}
                   className="text-xs font-semibold text-blue-800 hover:underline cursor-pointer"
                 >
                   Change ID
@@ -359,11 +443,16 @@ export default function Login() {
               <div>
                 <label className="text-xs font-semibold block mb-1.5">Full Name</label>
                 <input
-                  className="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-[14px] outline-none focus:border-2 focus:border-black bg-white"
+                  className={`w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-[14px] outline-none ${
+                    nameLocked
+                      ? 'bg-gray-100 text-gray-600 cursor-not-allowed'
+                      : 'focus:border-2 focus:border-black bg-white'
+                  }`}
                   type="text"
                   placeholder="Ravi Kumar"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
+                  disabled={nameLocked}
                   required
                 />
               </div>
@@ -371,11 +460,16 @@ export default function Login() {
               <div>
                 <label className="text-xs font-semibold block mb-1.5">Work Email</label>
                 <input
-                  className="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-[14px] outline-none focus:border-2 focus:border-black bg-white"
+                  className={`w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-[14px] outline-none ${
+                    emailLocked
+                      ? 'bg-gray-100 text-gray-600 cursor-not-allowed'
+                      : 'focus:border-2 focus:border-black bg-white'
+                  }`}
                   type="email"
                   placeholder="your@email.com"
                   value={signupEmail}
                   onChange={(e) => setSignupEmail(e.target.value)}
+                  disabled={emailLocked}
                   required
                 />
               </div>
@@ -386,7 +480,7 @@ export default function Login() {
                   <input
                     className="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 pr-11 text-[14px] outline-none focus:border-2 focus:border-black bg-white"
                     type={showSignupPass ? 'text' : 'password'}
-                    placeholder="••••••••"
+                    placeholder="8+ chars, A-z, 0-9, symbol"
                     value={signupPass}
                     onChange={(e) => setSignupPass(e.target.value)}
                     required
@@ -413,7 +507,18 @@ export default function Login() {
                 />
               </div>
 
-              {error && <p className="text-xs text-red-600">{error}</p>}
+              {error && (
+                <div className="text-xs text-red-600 space-y-1">
+                  <p>{error}</p>
+                  {errorDetails.length > 0 && (
+                    <ul className="list-disc pl-4 space-y-0.5">
+                      {errorDetails.map((d) => (
+                        <li key={d}>{d}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
 
               <button
                 disabled={busy}
@@ -426,7 +531,10 @@ export default function Login() {
                 Already have an account?{' '}
                 <button
                   type="button"
-                  onClick={() => switchView('login')}
+                  onClick={() => {
+                    resetSignupFlow();
+                    switchView('login');
+                  }}
                   className="text-blue-800 font-bold hover:underline cursor-pointer"
                 >
                   Login
@@ -445,8 +553,13 @@ export default function Login() {
                 </p>
               </div>
 
+              {successMsg && (
+                <p className="text-xs text-green-700 bg-green-50 border border-green-200 rounded-xl px-3 py-2 font-medium">
+                  {successMsg}
+                </p>
+              )}
+
               <div>
-                
                 <input
                   className="w-full border border-gray-300 rounded-xl px-4 py-3 text-center text-[20px] font-mono tracking-[0.4em] outline-none focus:border-2 focus:border-black bg-white"
                   type="text"
@@ -463,7 +576,10 @@ export default function Login() {
                 <div className="flex items-center justify-between mt-2.5 text-xs">
                   <button
                     type="button"
-                    onClick={() => switchView('signup')}
+                    onClick={() => {
+                      setOtp('');
+                      switchView('signup');
+                    }}
                     className="text-gray-600 hover:underline cursor-pointer"
                   >
                     Edit details
@@ -473,8 +589,9 @@ export default function Login() {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => setTimer(30)}
-                      className="text-blue-800 font-semibold hover:underline cursor-pointer"
+                      disabled={busy}
+                      onClick={handleResendOtp}
+                      className="text-blue-800 font-semibold hover:underline disabled:opacity-50 cursor-pointer"
                     >
                       Resend OTP
                     </button>

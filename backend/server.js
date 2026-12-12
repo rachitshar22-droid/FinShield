@@ -6,6 +6,9 @@ const { globalLimiter } = require('./middlewares/rateLimiter')
 const authRoutes = require('./routes/auth.routes')
 const billRoutes = require('./routes/bill.routes')
 const walletRoutes = require('./routes/wallet.routes')
+const signupRoutes=require('./routes/signup.routes')
+const inviteRoutes=require('./routes/invite.routes')
+const {cleanupOldPendingSignups}=require('./models/signup.model')
 
 const app = express()
 
@@ -14,6 +17,12 @@ app.use(express.json({ limit: '10kb' }))
 app.use(globalLimiter)
 app.use('/audit',require('./routes/audit.routes'))
 
+app.use('/auth/signup',signupRoutes)
+app.use('/invites',inviteRoutes)
+
+setInterval(()=>{
+    cleanupOldPendingSignups.catch(console.error)
+},60*60*1000)
 app.use('/auth', authRoutes)
 app.use('/bills', billRoutes)
 app.use('/wallet', walletRoutes)
