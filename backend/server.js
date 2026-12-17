@@ -9,6 +9,7 @@ const walletRoutes = require('./routes/wallet.routes')
 const signupRoutes=require('./routes/signup.routes')
 const inviteRoutes=require('./routes/invite.routes')
 const {cleanupOldPendingSignups}=require('./models/signup.model')
+const forgotRoutes=require('./routes/forgot.routes')
 
 const app = express()
 
@@ -19,6 +20,7 @@ app.use('/audit',require('./routes/audit.routes'))
 
 app.use('/auth/signup',signupRoutes)
 app.use('/invites',inviteRoutes)
+app.use('/auth/forgot',forgotRoutes)
 
 setInterval(()=>{
     cleanupOldPendingSignups.catch(console.error)

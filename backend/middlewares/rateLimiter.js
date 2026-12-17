@@ -22,4 +22,16 @@ const signupCodeLimiter = rateLimit({
   message: { error: 'Too many attempts, try later' }
 });
 
-module.exports = { globalLimiter, loginLimiter,signupLimiter,signupCodeLimiter}
+const forgotStartLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  message: { error: 'Too many attempts, try later' }
+});
+
+const forgotStepLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { error: 'Too many attempts, try later' }
+});
+
+module.exports = { globalLimiter, loginLimiter,signupLimiter,signupCodeLimiter,forgotStartLimiter,forgotStepLimiter}

@@ -12,7 +12,8 @@ const noRefresh = (p) =>
   p === '/auth/login' ||
   p === '/auth/refresh' ||
   p.startsWith('/auth/admin-') ||
-  p.startsWith('/auth/signup');
+  p.startsWith('/auth/signup')||
+  p.startsWith('/auth/forgot');
 
 export async function api(path, body) {
   let res = await raw(path, body);

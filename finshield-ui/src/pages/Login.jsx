@@ -1,22 +1,23 @@
 import { useState, useEffect } from 'react';
-import { Navigate, Link } from 'react-router-dom';
+import { Navigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
 import { api } from '../api';
 
 export default function Login() {
   const { user, login } = useAuth();
+  const location = useLocation();
 
   // Views: 'login' | 'verify' | 'signup' | 'otp'
   const [view, setView] = useState('login');
 
-  // Login states
+  // Login states (no email prefill)
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
 
   // Signup flow states
   const [inviteCode, setInviteCode] = useState('');
-  const [verifiedData, setVerifiedData] = useState(null); // { code, companyName, role, name, email }
+  const [verifiedData, setVerifiedData] = useState(null);
   const [fullName, setFullName] = useState('');
   const [signupEmail, setSignupEmail] = useState('');
   const [signupPass, setSignupPass] = useState('');
@@ -28,8 +29,14 @@ export default function Login() {
   // Common states
   const [error, setError] = useState('');
   const [errorDetails, setErrorDetails] = useState([]);
-  const [successMsg, setSuccessMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState(location.state?.successMsg || '');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (location.state?.successMsg) {
+      window.history.replaceState({}, '');
+    }
+  }, [location.state]);
 
   useEffect(() => {
     if (timer <= 0) return;
@@ -190,9 +197,8 @@ export default function Login() {
     setBusy(false);
 
     if (r.ok) {
-      const createdEmail = signupEmail;
       resetSignupFlow();
-      setEmail(createdEmail);
+      setEmail('');
       setPassword('');
       setSuccessMsg('Account created successfully. Please login.');
       setView('login');

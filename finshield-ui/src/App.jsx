@@ -5,6 +5,7 @@ import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import NewBill from './pages/NewBill';
 import Admin from './pages/Admin';
+import ForgotPassword from './pages/ForgotPassword';
 
 function Protected({ roles, children }) {
   const { user, loading } = useAuth();
@@ -20,6 +21,7 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/forgot-password" element={<ForgotPassword/>}/>
           <Route path="/dashboard" element={<Protected><Dashboard /></Protected>} />
           <Route path="/new-bill" element={<Protected roles={['MAKER', 'ADMIN']}><NewBill /></Protected>} />
           <Route path="/admin" element={<Protected roles={['ADMIN']}><Admin /></Protected>} />
