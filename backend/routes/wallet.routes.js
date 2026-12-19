@@ -6,6 +6,6 @@ const validate = require('../middlewares/validate')
 const { topupSchema } = require('../schemas/schemas')
 
 router.post('/topup', auth(['ADMIN']), validate(topupSchema), walletController.topup)
-router.post('/balance', auth(['MAKER','CHECKER','ADMIN']),walletController.balance)
+router.post('/balance', auth(['CHECKER','ADMIN']),walletController.balance)
 
 module.exports = router

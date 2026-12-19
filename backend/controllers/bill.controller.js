@@ -165,4 +165,69 @@ async function listBills(req, res) {
     }
 }
 
-module.exports = { createBill, approveBill,listBills}
+async function reject(req, res) {
+  try {
+    const result = await billModel.rejectBillTransaction({
+      billId: req.body.billId,
+      reason: req.body.reason,
+      companyId: req.user.companyId,
+      actorId: req.user.id
+    });
+
+    if (!result.ok) {
+      return res.status(result.status).json({ error: result.error });
+    }
+
+    return res.json({ ok: true });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ error: 'Server error' });
+  }
+}
+
+async function resubmit(req, res) {
+  try {
+    const result = await billModel.resubmitBillTransaction({
+      billId: req.body.billId,
+      vendor: req.body.vendor,
+      billNo: req.body.billNo,
+      amount: req.body.amount,
+      note: req.body.note,
+      companyId: req.user.companyId,
+      actorId: req.user.id
+    });
+
+    if (!result.ok) {
+      return res.status(result.status).json({ error: result.error });
+    }
+
+    return res.json({ ok: true, attempt: result.attempt });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ error: 'Server error' });
+  }
+}
+
+async function history(req, res) {
+  try {
+    const rows = await billModel.getBillHistory({
+      billId: req.body.billId,
+      companyId: req.user.companyId,
+      role: req.user.role,
+      userId: req.user.id
+    });
+
+    if (rows === null) {
+      return res.status(404).json({ error: 'Bill not found' });
+    }
+
+    return res.json(rows);
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ error: 'Server error' });
+  }
+}
+
+
+
+module.exports = { createBill, approveBill,listBills,reject,resubmit,history}

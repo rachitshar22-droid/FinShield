@@ -23,7 +23,7 @@ app.use('/invites',inviteRoutes)
 app.use('/auth/forgot',forgotRoutes)
 
 setInterval(()=>{
-    cleanupOldPendingSignups.catch(console.error)
+    cleanupOldPendingSignups().catch(console.error)
 },60*60*1000)
 app.use('/auth', authRoutes)
 app.use('/bills', billRoutes)

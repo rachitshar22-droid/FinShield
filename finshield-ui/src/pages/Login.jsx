@@ -321,7 +321,14 @@ export default function Login() {
               </div>
 
               <div>
-                <label className="text-sm font-semibold block mb-2">Password</label>
+                <div className='flex items-center justify-between mb-2'>
+                <label className="text-sm font-semibold ">Password</label>
+                
+                <Link to="/forgot-password" className="text-sm font-medium text-blue-800 hover:underline">
+                  Forgot password?
+                </Link>
+                </div>
+              
                 <div className="relative">
                   <input
                     className="w-full border border-gray-300 rounded-xl px-4 py-3 pr-12 text-[14px] outline-none focus:border-2 focus:border-black bg-white"
@@ -341,11 +348,7 @@ export default function Login() {
                 </div>
               </div>
 
-              <div className="flex justify-end">
-                <Link to="/forgot-password" className="text-sm font-medium text-blue-800 hover:underline">
-                  Forgot password?
-                </Link>
-              </div>
+              
 
               {error && <p className="text-sm text-red-600">{error}</p>}
 

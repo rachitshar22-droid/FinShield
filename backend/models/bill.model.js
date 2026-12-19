@@ -149,16 +149,186 @@ async function approveAndPayBill({ billId, userId, companyId }) {
     }
 }
 
+const MAX_RESUBMITS = 3;
+
+
 async function listBills({ companyId, role, userId }) {
-    const [rows] = await pool.execute(
-        `SELECT b.id, b.vendor, b.bill_no, b.amount_money, b.status, b.created_at,
-                b.submitted_by, u.name AS submitted_by_name
-         FROM bills b JOIN users u ON u.id = b.submitted_by
-         WHERE b.company_id = ? AND (? <> 'MAKER' OR b.submitted_by = ?)
-         ORDER BY b.id DESC LIMIT 100`,
-        [companyId, role, userId]
-    )
-    return rows.map((r) => ({ ...r, amount_money: Number(r.amount_money) }))
+  const [rows] = await pool.execute(
+    `SELECT b.id, b.vendor, b.bill_no, b.amount_money, b.status, b.created_at,
+            b.submitted_by, u.name AS submitted_by_name,
+            b.resubmit_count, b.maker_note,
+            b.rejection_reason, b.rejected_at, r.name AS rejected_by_name
+     FROM bills b
+     JOIN users u ON u.id = b.submitted_by
+     LEFT JOIN users r ON r.id = b.rejected_by
+     WHERE b.company_id = ? AND (? <> 'MAKER' OR b.submitted_by = ?)
+     ORDER BY b.id DESC LIMIT 100`,
+    [companyId, role, userId]
+  );
+  return rows.map((r) => ({ ...r, amount_money: Number(r.amount_money) }));
 }
 
-module.exports = { createBill, findBillById, getRiskFlags, approveAndPayBill,listBills }
+async function resubmitBillTransaction({ billId, vendor, billNo, amount, note, companyId, actorId }) {
+  const paise = Math.round(amount * 100);
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    const [[b]] = await conn.execute(
+      `SELECT company_id, submitted_by, vendor, bill_no, amount_money, status, resubmit_count
+       FROM bills WHERE id = ? FOR UPDATE`,
+      [billId]
+    );
+
+    if (!b || b.company_id !== companyId || b.submitted_by !== actorId) {
+      await conn.rollback();
+      return { ok: false, status: 404, error: 'Bill not found' };
+    }
+    if (b.status !== 'REJECTED') {
+      await conn.rollback();
+      return { ok: false, status: 409, error: 'Only rejected bills can be resubmitted' };
+    }
+    if (b.resubmit_count >= MAX_RESUBMITS) {
+      await conn.rollback();
+      return { ok: false, status: 409, error: 'Resubmit limit reached, create a new bill' };
+    }
+
+    const attempt = b.resubmit_count + 1;
+
+    await conn.execute(
+      `INSERT INTO bill_rejections
+         (bill_id, attempt_no, vendor, bill_no, amount_money, rejection_reason, rejected_by, rejected_at, maker_note)
+       SELECT id, ?, vendor, bill_no, amount_money, rejection_reason, rejected_by, rejected_at, ?
+       FROM bills WHERE id = ?`,
+      [attempt, note, billId]
+    );
+
+    await conn.execute(
+      `UPDATE bills
+       SET vendor = ?, bill_no = ?, amount_money = ?, status = 'PENDING',
+           resubmit_count = ?, maker_note = ?,
+           rejection_reason = NULL, rejected_by = NULL, rejected_at = NULL
+       WHERE id = ?`,
+      [vendor, billNo, paise, attempt, note, billId]
+    );
+
+    await logAudit(conn, {
+      companyId,
+      actorId,
+      action: 'BILL_RESUBMITTED',
+      entityType: 'bill',
+      entityId: billId,
+      data: {
+        attempt,
+        note,
+        old: { vendor: b.vendor, bill_no: b.bill_no, amount_paise: Number(b.amount_money) },
+        new: { vendor, bill_no: billNo, amount_paise: paise }
+      }
+    });
+
+    await conn.commit();
+    return { ok: true, attempt };
+  } catch (e) {
+    await conn.rollback();
+    if (e.code === 'ER_DUP_ENTRY') {
+      return { ok: false, status: 409, error: 'Duplicate bill' };
+    }
+    if (String(e.message).startsWith('AUDIT_TAMPERED')) {
+      return { ok: false, status: 503, error: 'System locked: audit tamper detected' };
+    }
+    throw e;
+  } finally {
+    conn.release();
+  }
+}
+
+async function getBillHistory({ billId, companyId, role, userId }) {
+  const [[b]] = await pool.execute(
+    'SELECT company_id, submitted_by FROM bills WHERE id = ?',
+    [billId]
+  );
+
+  if (!b || b.company_id !== companyId || (role === 'MAKER' && b.submitted_by !== userId)) {
+    return null;
+  }
+
+  const [rows] = await pool.execute(
+    `SELECT h.attempt_no, h.vendor, h.bill_no, h.amount_money, h.rejection_reason,
+            h.rejected_at, h.maker_note, h.resubmitted_at, u.name AS rejected_by_name
+     FROM bill_rejections h
+     JOIN users u ON u.id = h.rejected_by
+     WHERE h.bill_id = ?
+     ORDER BY h.attempt_no`,
+    [billId]
+  );
+
+  return rows.map((r) => ({ ...r, amount_money: Number(r.amount_money) }));
+}
+
+// module.exports mein resubmitBillTransaction aur getBillHistory add kar de
+
+async function rejectBillTransaction({ billId, reason, companyId, actorId }) {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    const [[bill]] = await conn.execute(
+      'SELECT company_id, submitted_by, vendor, amount_money, status FROM bills WHERE id = ? FOR UPDATE',
+      [billId]
+    );
+
+    if (!bill || bill.company_id !== companyId) {
+      await conn.rollback();
+      return { ok: false, status: 404, error: 'Bill not found' };
+    }
+
+    if (bill.submitted_by === actorId) {
+      await conn.rollback();
+      return { ok: false, status: 403, error: 'Maker cannot review own bill' };
+    }
+
+    if (bill.status !== 'PENDING') {
+      await conn.rollback();
+      return { ok: false, status: 409, error: 'Bill is not pending' };
+    }
+
+    await conn.execute(
+      `UPDATE bills
+       SET status = 'REJECTED', rejection_reason = ?, rejected_by = ?, rejected_at = NOW()
+       WHERE id = ?`,
+      [reason, actorId, billId]
+    );
+
+    // Pending OTP ko turant bekaar karo
+    await conn.execute(
+      'UPDATE otps SET used = 1 WHERE bill_id = ? AND used = 0',
+      [billId]
+    );
+
+    await logAudit(conn, {
+      companyId,
+      actorId,
+      action: 'BILL_REJECTED',
+      entityType: 'bill',
+      entityId: billId,
+      data: {
+        reason,
+        vendor: bill.vendor,
+        amount_paise: Number(bill.amount_money)
+      }
+    });
+
+    await conn.commit();
+    return { ok: true };
+  } catch (e) {
+    await conn.rollback();
+    if (String(e.message).startsWith('AUDIT_TAMPERED')) {
+      return { ok: false, status: 503, error: 'System locked: audit tamper detected' };
+    }
+    throw e;
+  } finally {
+    conn.release();
+  }
+}
+
+module.exports = { createBill, findBillById, getRiskFlags, approveAndPayBill,listBills ,rejectBillTransaction,resubmitBillTransaction,getBillHistory}

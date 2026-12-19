@@ -1,7 +1,7 @@
 // Use: node make-invite.js MAKER "Ravi Kumar" ravi@gmail.com
 // Ya bina name/email ke: node make-invite.js CHECKER
 require('dotenv').config();
-const pool = require('./config/db'); // apna exact db path check kar lena
+const pool = require('./config/db'); 
 const invite = require('./utils/inviteCode');
 
 (async () => {
