@@ -34,7 +34,7 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/dashboard" element={<Protected><Dashboard /></Protected>} />
-          <Route path="/new-bill" element={<Protected roles={['MAKER', 'ADMIN']}><NewBill /></Protected>} />
+          <Route path="/new-bill" element={<Protected roles={['MAKER', 'CHECKER']}><NewBill /></Protected>} />
           <Route path="/admin" element={<Protected roles={['ADMIN']}><Admin /></Protected>} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>

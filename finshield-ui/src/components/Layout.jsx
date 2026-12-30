@@ -35,7 +35,7 @@ export default function Layout({ children }) {
               <NavLink to="/dashboard" className={navClass}>
                 Dashboard
               </NavLink>
-              {['MAKER', 'ADMIN'].includes(user.role) && (
+              {['MAKER', 'CHECKER'].includes(user.role) && (
                 <NavLink to="/new-bill" className={navClass}>
                   New Bill
                 </NavLink>

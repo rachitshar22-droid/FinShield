@@ -12,7 +12,8 @@ export default defineConfig({
       '/bills': backend,
       '/wallet': backend,
       '/audit': backend,
-      '/invites':backend
+      '/invites':backend,
+      '/payments':backend
     }
   }
 });

@@ -34,4 +34,11 @@ const forgotStepLimiter = rateLimit({
   message: { error: 'Too many attempts, try later' }
 });
 
-module.exports = { globalLimiter, loginLimiter,signupLimiter,signupCodeLimiter,forgotStartLimiter,forgotStepLimiter}
+const paymentCreateLimiter=rateLimit({
+  windowMs:60*60*1000,
+  max:10,
+  keyGenerator:(req)=>`u${req.user.id}`,
+  message:{error:'Too many top-up attempts,try later'}
+})
+
+module.exports = { globalLimiter, loginLimiter,signupLimiter,signupCodeLimiter,forgotStartLimiter,forgotStepLimiter,paymentCreateLimiter}

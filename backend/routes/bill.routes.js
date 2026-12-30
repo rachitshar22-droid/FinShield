@@ -5,7 +5,7 @@ const auth = require('../middlewares/auth')
 const validate = require('../middlewares/validate')
 const { createBillSchema, approveSchema,rejectBillSchema,resubmitBillSchema,billHistorySchema} = require('../schemas/schemas')
 
-router.post('/create', auth(['MAKER', 'ADMIN']), validate(createBillSchema), billController.createBill)
+router.post('/create', auth(['MAKER', 'CHECKER']), validate(createBillSchema), billController.createBill)
 router.post('/approve', auth(['CHECKER', 'ADMIN']), validate(approveSchema), billController.approveBill)
 router.post('/list', auth(['MAKER', 'CHECKER', 'ADMIN']), billController.listBills)
 router.post('/reject',auth(['CHECKER','ADMIN']),validate(rejectBillSchema),billController.reject)
